@@ -1,0 +1,41 @@
+name: Scan signals
+
+on:
+  schedule:
+    # every 5 min, Mon-Fri, 03:00-10:55 UTC = 08:30-16:25 IST (script itself checks market hours)
+    - cron: "*/5 3-10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to commit sent_signals.json (de-duplicates alerts)
+
+concurrency:
+  group: scanner
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Run scanner
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python signal_scanner.py
+
+      - name: Save sent-signal state
+        run: |
+          git config user.name "scanner-bot"
+          git config user.email "scanner-bot@users.noreply.github.com"
+          git add sent_signals.json
+          git diff --cached --quiet || (git commit -m "update sent signals [skip ci]" && git push)
